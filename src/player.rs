@@ -9,13 +9,141 @@ use crate::ui::select_from_list;
 
 #[cfg(windows)]
 use std::fs::{File, OpenOptions};
+#[cfg(windows)]
+use std::io::Read;
 #[cfg(not(windows))]
 use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use std::os::windows::io::AsRawHandle;
 
 #[cfg(not(windows))]
 type IpcStream = UnixStream;
 #[cfg(windows)]
 type IpcStream = File;
+
+#[cfg(not(windows))]
+type IpcReader = BufReader<IpcStream>;
+#[cfg(windows)]
+type IpcReader = WindowsIpcReader;
+
+trait IpcLineReader {
+    fn read_ipc_line(&mut self, line: &mut String) -> std::io::Result<usize>;
+}
+
+impl<R: BufRead> IpcLineReader for R {
+    fn read_ipc_line(&mut self, line: &mut String) -> std::io::Result<usize> {
+        self.read_line(line)
+    }
+}
+
+const IPC_READ_TIMEOUT: Duration = Duration::from_millis(250);
+
+/// Waits only up to the timeout for a complete line, keeping partial bytes
+/// across calls so a split named-pipe write is not lost.
+#[cfg(any(windows, test))]
+fn read_bounded_line(
+    pending: &mut Vec<u8>,
+    timeout: Duration,
+    mut read_available: impl FnMut(&mut Vec<u8>) -> std::io::Result<bool>,
+) -> std::io::Result<String> {
+    let started = Instant::now();
+    loop {
+        if let Some(end) = pending.iter().position(|byte| *byte == b'\n') {
+            let bytes: Vec<u8> = pending.drain(..=end).collect();
+            return Ok(String::from_utf8_lossy(&bytes).into_owned());
+        }
+        if started.elapsed() >= timeout {
+            return Err(std::io::Error::from(std::io::ErrorKind::WouldBlock));
+        }
+        if read_available(pending)? {
+            continue;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[cfg(windows)]
+struct WindowsIpcReader {
+    stream: File,
+    pending: Vec<u8>,
+}
+
+#[cfg(windows)]
+impl WindowsIpcReader {
+    fn new(stream: File) -> Self {
+        Self {
+            stream,
+            pending: Vec::new(),
+        }
+    }
+
+    fn read_available(stream: &mut File, pending: &mut Vec<u8>) -> std::io::Result<bool> {
+        let mut available = 0u32;
+        // Peek first so `Read::read` is only called when bytes are already
+        // available; synchronous named-pipe reads otherwise have no timeout.
+        let success = unsafe {
+            peek_named_pipe(
+                stream.as_raw_handle(),
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null_mut(),
+                &mut available,
+                std::ptr::null_mut(),
+            )
+        };
+        if success == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        if available == 0 {
+            return Ok(false);
+        }
+
+        let mut bytes = vec![0; available.min(4096) as usize];
+        let read = stream.read(&mut bytes)?;
+        if read == 0 {
+            return Err(std::io::Error::from(std::io::ErrorKind::UnexpectedEof));
+        }
+        pending.extend_from_slice(&bytes[..read]);
+        Ok(true)
+    }
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    #[link_name = "PeekNamedPipe"]
+    fn peek_named_pipe(
+        named_pipe: *mut std::ffi::c_void,
+        buffer: *mut std::ffi::c_void,
+        buffer_size: u32,
+        bytes_read: *mut u32,
+        total_bytes_available: *mut u32,
+        bytes_left_this_message: *mut u32,
+    ) -> i32;
+}
+
+#[cfg(windows)]
+impl IpcLineReader for WindowsIpcReader {
+    fn read_ipc_line(&mut self, line: &mut String) -> std::io::Result<usize> {
+        let (stream, pending) = (&mut self.stream, &mut self.pending);
+        let next_line = read_bounded_line(pending, IPC_READ_TIMEOUT, |pending| {
+            Self::read_available(stream, pending)
+        })?;
+        let length = next_line.len();
+        line.push_str(&next_line);
+        Ok(length)
+    }
+}
+
+#[cfg(not(windows))]
+fn create_ipc_reader(stream: &IpcStream) -> std::io::Result<IpcReader> {
+    Ok(BufReader::new(stream.try_clone()?))
+}
+
+#[cfg(windows)]
+fn create_ipc_reader(stream: &IpcStream) -> std::io::Result<IpcReader> {
+    Ok(WindowsIpcReader::new(stream.try_clone()?))
+}
 
 pub fn play_video(url: &str, start: &str, title: &str) -> Result<String> {
     play_video_inner(url, start, title, false)
@@ -70,7 +198,7 @@ fn play_video_with_ipc_policy(
 
     let started = Instant::now();
     let mut ipc_stream: Option<IpcStream> = None;
-    let mut ipc_reader: Option<BufReader<IpcStream>> = None;
+    let mut ipc_reader: Option<IpcReader> = None;
     let mut position = start.clone();
     let mut got_position = false;
     let mut duration_secs: Option<f64> = None;
@@ -84,7 +212,7 @@ fn play_video_with_ipc_policy(
         if ipc_stream.is_none() {
             if let Some(stream) = connect_ipc(&ipc_addr)? {
                 prepare_ipc_stream(&stream)?;
-                ipc_reader = Some(BufReader::new(stream.try_clone()?));
+                ipc_reader = Some(create_ipc_reader(&stream)?);
                 ipc_stream = Some(stream);
             }
         }
@@ -388,7 +516,7 @@ fn track_label(track: &MediaTrack) -> String {
 fn select_track_menu(
     tracks: &[MediaTrack],
     stream: &mut impl Write,
-    reader: &mut impl BufRead,
+    reader: &mut impl IpcLineReader,
     request_id: &mut u64,
 ) -> Result<()> {
     let audio_tracks: Vec<&MediaTrack> = tracks
@@ -450,7 +578,7 @@ fn choose_track_value(
     property: &str,
     choices: Vec<(String, Value)>,
     stream: &mut impl Write,
-    _reader: &mut impl BufRead,
+    _reader: &mut impl IpcLineReader,
     request_id: &mut u64,
 ) -> Result<()> {
     let labels: Vec<String> = choices.iter().map(|(label, _)| label.clone()).collect();
@@ -495,10 +623,11 @@ fn send_property_query(
     writeln!(stream, "{command}")
 }
 
-fn read_value_response(reader: &mut impl BufRead, request_id: u64) -> ValueQueryOutcome {
-    loop {
+fn read_value_response(reader: &mut impl IpcLineReader, request_id: u64) -> ValueQueryOutcome {
+    let started = Instant::now();
+    while started.elapsed() < IPC_READ_TIMEOUT {
         let mut line = String::new();
-        match reader.read_line(&mut line) {
+        match reader.read_ipc_line(&mut line) {
             Ok(0) => return ValueQueryOutcome::Dead,
             Ok(_) => match ipc_value_response(&line, request_id) {
                 Some(Ok(value)) => return ValueQueryOutcome::Data(value),
@@ -516,6 +645,7 @@ fn read_value_response(reader: &mut impl BufRead, request_id: u64) -> ValueQuery
             Err(_) => return ValueQueryOutcome::Dead,
         }
     }
+    ValueQueryOutcome::Pending
 }
 
 fn ipc_value_response(response: &str, request_id: u64) -> Option<std::result::Result<Value, ()>> {
@@ -537,7 +667,7 @@ enum QueryOutcome {
 
 fn query_property_from_stream(
     stream: &mut impl Write,
-    reader: &mut impl BufRead,
+    reader: &mut impl IpcLineReader,
     property: &str,
     request_id: u64,
 ) -> QueryOutcome {
@@ -549,12 +679,13 @@ fn query_property_from_stream(
         return QueryOutcome::Dead;
     }
 
-    loop {
+    let started = Instant::now();
+    while started.elapsed() < IPC_READ_TIMEOUT {
         let mut line = String::new();
-        match reader.read_line(&mut line) {
+        match reader.read_ipc_line(&mut line) {
             Ok(0) => return QueryOutcome::Dead,
-            Ok(_) => {
-                if let Some(secs) = numeric_response(&line, request_id) {
+            Ok(_) => match numeric_response(&line, request_id) {
+                Some(Ok(secs)) => {
                     let value = if property == "time-pos" {
                         format_position(secs)
                     } else {
@@ -562,7 +693,9 @@ fn query_property_from_stream(
                     };
                     return QueryOutcome::Value(value);
                 }
-            }
+                Some(Err(())) => return QueryOutcome::Pending,
+                None => {}
+            },
             Err(error)
                 if matches!(
                     error.kind(),
@@ -574,16 +707,18 @@ fn query_property_from_stream(
             Err(_) => return QueryOutcome::Dead,
         }
     }
+    QueryOutcome::Pending
 }
 
-fn numeric_response(response: &str, request_id: u64) -> Option<f64> {
+fn numeric_response(response: &str, request_id: u64) -> Option<std::result::Result<f64, ()>> {
     let json = serde_json::from_str::<serde_json::Value>(response).ok()?;
-    if json.get("request_id").and_then(|value| value.as_u64()) != Some(request_id)
-        || json.get("error").and_then(|value| value.as_str()) != Some("success")
-    {
+    if json.get("request_id").and_then(|value| value.as_u64()) != Some(request_id) {
         return None;
     }
-    json.get("data")?.as_f64()
+    if json.get("error").and_then(|value| value.as_str()) != Some("success") {
+        return Some(Err(()));
+    }
+    Some(json.get("data").and_then(Value::as_f64).ok_or(()))
 }
 
 /// Dirección IPC para mpv. mpv es el servidor: nosotros solo
@@ -659,7 +794,7 @@ fn connect_ipc(ipc_addr: &str) -> Result<Option<IpcStream>> {
 
 #[cfg(not(windows))]
 fn prepare_ipc_stream(stream: &IpcStream) -> std::io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_millis(250)))?;
+    stream.set_read_timeout(Some(IPC_READ_TIMEOUT))?;
     stream.set_write_timeout(Some(Duration::from_secs(1)))
 }
 
@@ -744,14 +879,135 @@ mod tests {
     fn ipc_response_returns_numeric_position_only_on_success() {
         let response = r#"{"request_id":1,"error":"success","data":3661.9}"#;
         assert_eq!(
-            numeric_response(response, 1).map(format_position),
+            numeric_response(response, 1)
+                .and_then(Result::ok)
+                .map(format_position),
             Some("01:01:01".to_string())
         );
         assert_eq!(
             numeric_response(r#"{"request_id":1,"error":"success","data":null}"#, 1),
-            None
+            Some(Err(()))
         );
         assert_eq!(numeric_response(response, 2), None);
+    }
+
+    #[test]
+    fn ipc_response_identifies_matching_property_errors() {
+        assert_eq!(
+            numeric_response(r#"{"request_id":1,"error":"property unavailable"}"#, 1),
+            Some(Err(()))
+        );
+        assert_eq!(
+            numeric_response(r#"{"request_id":2,"error":"property unavailable"}"#, 1),
+            None
+        );
+    }
+
+    #[test]
+    fn matching_property_error_is_a_retryable_pending_result() {
+        let response = r#"{"request_id":5,"error":"property unavailable"}"#;
+        let result = query_property_from_stream(
+            &mut Vec::new(),
+            &mut std::io::Cursor::new(format!("{response}\n")),
+            "time-pos",
+            5,
+        );
+
+        assert!(matches!(result, QueryOutcome::Pending));
+    }
+
+    #[test]
+    fn bounded_line_read_times_out_without_discarding_partial_bytes() {
+        let mut pending = Vec::new();
+        let started = Instant::now();
+        let mut partial_sent = false;
+        let error = read_bounded_line(&mut pending, Duration::from_millis(30), |bytes| {
+            if partial_sent {
+                return Ok(false);
+            }
+            partial_sent = true;
+            bytes.extend_from_slice(b"partial-");
+            Ok(true)
+        })
+        .unwrap_err();
+
+        assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(pending, b"partial-");
+
+        let mut delivered = false;
+        let line = read_bounded_line(&mut pending, Duration::from_millis(100), |bytes| {
+            if delivered {
+                return Ok(false);
+            }
+            delivered = true;
+            bytes.extend_from_slice(b"line\n");
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(line, "partial-line\n");
+        assert!(pending.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_named_pipe_reader_preserves_partial_response_across_timeout() {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, RawHandle};
+
+        #[link(name = "kernel32")]
+        extern "system" {
+            #[link_name = "CreateNamedPipeW"]
+            fn create_named_pipe_w(
+                name: *const u16,
+                open_mode: u32,
+                pipe_mode: u32,
+                max_instances: u32,
+                out_buffer_size: u32,
+                in_buffer_size: u32,
+                default_timeout: u32,
+                security_attributes: *mut std::ffi::c_void,
+            ) -> RawHandle;
+            #[link_name = "ConnectNamedPipe"]
+            fn connect_named_pipe(named_pipe: RawHandle, overlapped: *mut std::ffi::c_void) -> i32;
+        }
+
+        let pipe_name = format!(r"\\.\pipe\ani-es-rs-test-{}", std::process::id());
+        let wide_name: Vec<u16> = pipe_name.encode_utf16().chain([0]).collect();
+        let server_handle = unsafe {
+            create_named_pipe_w(
+                wide_name.as_ptr(),
+                0x0000_0003, // PIPE_ACCESS_DUPLEX
+                0,           // byte mode, blocking server
+                1,
+                4096,
+                4096,
+                0,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(server_handle as isize, -1, "CreateNamedPipeW failed");
+        let server = unsafe { File::from_raw_handle(server_handle) };
+        let connect_handle = server.as_raw_handle() as usize;
+        let connector = thread::spawn(move || unsafe {
+            let result = connect_named_pipe(connect_handle as RawHandle, std::ptr::null_mut());
+            assert!(
+                result != 0 || std::io::Error::last_os_error().raw_os_error() == Some(535),
+                "ConnectNamedPipe failed"
+            );
+        });
+
+        let mut client = OpenOptions::new().write(true).open(&pipe_name).unwrap();
+        connector.join().unwrap();
+        let mut reader = WindowsIpcReader::new(server);
+
+        client.write_all(b"partial-").unwrap();
+        let error = reader.read_ipc_line(&mut String::new()).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::WouldBlock);
+
+        client.write_all(b"line\n").unwrap();
+        let mut line = String::new();
+        reader.read_ipc_line(&mut line).unwrap();
+        assert_eq!(line, "partial-line\n");
     }
 
     #[test]
