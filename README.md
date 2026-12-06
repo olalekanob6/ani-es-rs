@@ -46,9 +46,7 @@ cd ani-es-rs
 .\install.ps1
 ```
 
-El instalador descarga el binario publicado desde GitHub Releases y comprueba SHA-256 (no requiere Rust para el binario precompilado), no instala programas ni modifica el `PATH` automáticamente. Instala mpv para reproducir y fzf si quieres los menús interactivos. El binario queda en `%LOCALAPPDATA%\Programs\ani-es-rs`; puedes indicarle otra carpeta con `-InstallDir`.
-
-El binario publicado para Windows es x86_64 y no requiere Cargo. El instalador por defecto no modifica `PATH`; usa `-Interactive` para elegir instalar, desinstalar o cancelar. mpv es necesario para reproducir y fzf es opcional.
+El instalador descarga el binario de Windows x64 desde GitHub Releases, comprueba SHA-256 y lo instala en `%LOCALAPPDATA%\Programs\ani-es-rs`. Añade esa carpeta al `PATH` del usuario y de la sesión actual de PowerShell sin permisos de administrador. Usa `-InstallDir` para cambiar la carpeta, `-NoPath` para omitir el cambio de `PATH` o `-Interactive` para abrir el menú del instalador. Para reproducir necesitas mpv. fzf es opcional para los menús interactivos.
 
 </details>
 
@@ -177,7 +175,7 @@ Los instaladores ofrecen una opción de desinstalación que elimina únicamente 
 rm -f "$HOME/.local/bin/ani-es-rs"
 ```
 
-En Windows, elimina `ani-es-rs.exe` de `%LOCALAPPDATA%\Programs\ani-es-rs` (o de la carpeta indicada con `-InstallDir`).
+En Windows, ejecuta `.\install.ps1 -Uninstall`. Si usaste `-InstallDir`, indica la misma carpeta. El instalador retira la entrada del `PATH` si la añadió durante la instalación.
 
 ---
 

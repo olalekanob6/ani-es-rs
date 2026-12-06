@@ -24,7 +24,7 @@ jobs:
       - name: Check Unix installer (Linux/macOS)
         if: runner.os != 'Windows'
         run: bash -n install.sh tests/installers.sh && bash tests/installers.sh
-      - name: Parse Windows installer (Windows PowerShell 5.1)
+      - name: Test Windows installer (Windows PowerShell 5.1)
         if: runner.os == 'Windows'
         shell: powershell
-        run: .\install.ps1 -Help
+        run: .\tests\install-windows.ps1

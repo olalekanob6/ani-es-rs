@@ -48,7 +48,7 @@ cd ani-es-rs
 .\install.ps1 -Interactive
 ```
 
-By default, the installer downloads the Windows x86_64 release asset and verifies its SHA-256. Rust is not needed for the prebuilt binary. The destination defaults to `%LOCALAPPDATA%\Programs\ani-es-rs`; choose another with `-InstallDir`. The script does not install system packages or edit `PATH` automatically.
+By default, the installer downloads the Windows x86_64 release asset and verifies its SHA-256. Rust is not needed for the prebuilt binary. The destination defaults to `%LOCALAPPDATA%\Programs\ani-es-rs`; choose another with `-InstallDir`. The installer adds the directory to your user PATH and the current PowerShell session without administrator rights. Pass `-NoPath` to skip this step. Install mpv separately for playback.
 
 To build from source instead, use `-FromSource` and install Rust/Cargo first. Install mpv for playback; fzf is optional for interactive menus.
 
@@ -109,6 +109,6 @@ ani-es-rs --help
 The installer removes only the executable; it does not delete user data or viewing history.
 
 - Linux/macOS: `bash install.sh --uninstall` (or remove the binary under `~/.local/bin`).
-- Windows: run `pwsh -File install.ps1 -Uninstall` from the repository (or remove `ani-es-rs.exe` from `%LOCALAPPDATA%\Programs\ani-es-rs`).
+- Windows: run `pwsh -File install.ps1 -Uninstall` from the repository and pass the same `-InstallDir` if you used a custom directory. This removes the PATH entry created by the installer.
 
 User data and viewing history are stored separately and are not removed by uninstalling the executable.
