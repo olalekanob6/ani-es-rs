@@ -75,6 +75,8 @@ enum Commands {
         #[arg(long)]
         yes: bool,
     },
+    /// Comprueba dependencias locales
+    Doctor,
 }
 
 #[derive(Subcommand, Debug)]
@@ -119,6 +121,9 @@ fn main() -> Result<()> {
     let args = Args::parse();
     if let Some(Commands::Update { check, yes }) = args.command.as_ref() {
         return ani_es_rs::update::run(*check, *yes);
+    }
+    if matches!(args.command.as_ref(), Some(Commands::Doctor)) {
+        return ani_es_rs::doctor::run();
     }
     let provider = create_provider(args.provider);
     let config = Config::load_checked()?;
@@ -244,6 +249,9 @@ fn main() -> Result<()> {
             return Ok(());
         }
         Some(Commands::Update { .. }) => {}
+        Some(Commands::Doctor) => {
+            unreachable!("doctor se ejecuta antes de cargar la configuración")
+        }
         None => {}
     }
 
@@ -1282,6 +1290,16 @@ mod tests {
             }
             other => panic!("unexpected command: {other:?}"),
         }
+    }
+
+    #[test]
+    fn parses_doctor_subcommand() {
+        assert!(matches!(
+            Args::try_parse_from(["ani-es-rs", "doctor"])
+                .unwrap()
+                .command,
+            Some(Commands::Doctor)
+        ));
     }
 
     #[test]

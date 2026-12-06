@@ -1,0 +1,48 @@
+name: Test published installers
+
+on:
+  push:
+    branches: [master, main, "feat/**"]
+    paths:
+      - install.ps1
+      - install.sh
+      - tests/install-*-release.*
+      - .github/workflows/install-smoke.yml
+  workflow_call:
+    inputs:
+      version:
+        description: Release tag to install
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag to install, or latest
+        type: string
+        default: latest
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      ANI_ES_RELEASE_VERSION: ${{ inputs.version || 'latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install published Windows x64 binary
+        shell: powershell
+        run: .\tests\install-windows-release.ps1 -Version $env:ANI_ES_RELEASE_VERSION
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ANI_ES_RELEASE_VERSION: ${{ inputs.version || 'latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install published Linux x86_64 binary
+        shell: bash
+        run: bash tests/install-linux-release.sh "$ANI_ES_RELEASE_VERSION"

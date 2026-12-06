@@ -66,6 +66,21 @@ PowerShell equivalent:
 
 Without `--interactive` / `-Interactive`, installers do not prompt. Unsupported OS/architecture combinations fail rather than silently selecting a different binary.
 
+## Verify installation / Verificar la instalación
+
+Run `ani-es-rs doctor` to check whether the terminal can find mpv and fzf.
+Ejecuta `ani-es-rs doctor` para comprobar si la terminal encuentra mpv y fzf.
+
+Maintainers can run **Test published installers** in GitHub Actions for a release tag or `latest`. The same checks run after release assets are uploaded. To run one manually from the repository root, use a temporary installation through the corresponding smoke script:
+
+```powershell
+.\tests\install-windows-release.ps1 -Version latest
+```
+
+```bash
+bash tests/install-linux-release.sh latest
+```
+
 ## Manual dependency installation / Instalación manual de dependencias
 
 Package names and availability depend on your distribution. Examples:

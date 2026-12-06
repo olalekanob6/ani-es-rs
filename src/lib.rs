@@ -1,6 +1,7 @@
 pub mod cache;
 pub mod colors;
 pub mod config;
+pub mod doctor;
 pub mod history;
 pub mod logger;
 pub mod models;
