@@ -222,7 +222,7 @@ try {
     $staged = Join-Path $InstallDir ('.ani-es-rs.exe.' + [Guid]::NewGuid().ToString('N') + '.tmp')
     Copy-Item -LiteralPath (Join-Path $tempDir 'ani-es-rs.exe') -Destination $staged
     if ([IO.File]::Exists($destination)) {
-        [IO.File]::Replace($staged, $destination, $null)
+        [IO.File]::Replace($staged, $destination, [System.Management.Automation.Language.NullString]::Value)
     } else {
         [IO.File]::Move($staged, $destination)
     }
