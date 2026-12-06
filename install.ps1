@@ -5,6 +5,7 @@ param(
     [switch]$FromSource,
     [switch]$Interactive,
     [switch]$Uninstall,
+    [switch]$NoPath,
     [string]$Version = 'latest',
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\ani-es-rs')
 )
@@ -17,10 +18,11 @@ if ($Help) {
 ani-es-rs — Watch anime from your terminal
 
 Uso: .\install.ps1 [-Version <vX.Y.Z>] [-InstallDir <carpeta>]
-                    [-FromSource] [-Interactive] [-Uninstall] [-Help]
+                    [-FromSource] [-Interactive] [-Uninstall] [-NoPath] [-Help]
 
 Por defecto descarga el binario oficial de GitHub Releases y comprueba SHA-256.
--FromSource compila con Rust/Cargo. No instala dependencias ni edita PATH.
+-FromSource compila con Rust/Cargo. No instala dependencias automáticamente.
+La carpeta se añade al PATH del usuario y de esta sesión. Usa -NoPath para omitirlo.
 mpv es necesario para reproducir; fzf es opcional para los menús interactivos.
 '@
     Write-Host $helpText
@@ -50,7 +52,78 @@ if ($Interactive -and -not $Uninstall) {
     }
 }
 
+function Test-InstallPathEntry([string]$Entry) {
+    $candidate = [Environment]::ExpandEnvironmentVariables($Entry.Trim().Trim('"'))
+    if (-not [IO.Path]::IsPathRooted($candidate)) { return $false }
+    try {
+        $resolved = [IO.Path]::GetFullPath($candidate).TrimEnd('\', '/')
+        return $resolved -eq $InstallDir.TrimEnd('\', '/')
+    } catch {
+        return $false
+    }
+}
+
+function Update-InstallPath([switch]$Remove) {
+    $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
+    try {
+        $rawPath = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+        $kind = if ($key.GetValueNames() -contains 'Path') { $key.GetValueKind('Path') } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }
+        $updatedPath = $null
+        $entries = $rawPath -split ';'
+        $matchesInstallDir = @($entries | Where-Object { Test-InstallPathEntry $_ })
+        if ($Remove -and (Test-Path -LiteralPath $pathMarker -PathType Leaf)) {
+            if ($entries -ccontains $InstallDir) {
+                $updatedPath = ($entries | Where-Object { $_ -cne $InstallDir }) -join ';'
+                $key.SetValue('Path', $updatedPath, $kind)
+            }
+            Remove-Item -LiteralPath $pathMarker -Force
+            $env:Path = (($env:Path -split ';') | Where-Object { -not (Test-InstallPathEntry $_) }) -join ';'
+        } elseif (-not $Remove) {
+            if ($matchesInstallDir.Count -eq 0) {
+                $updatedPath = if ($rawPath) { "$rawPath;$InstallDir" } else { $InstallDir }
+                New-Item -ItemType File -Path $pathMarker -Force | Out-Null
+                try {
+                    $key.SetValue('Path', $updatedPath, $kind)
+                } catch {
+                    Remove-Item -LiteralPath $pathMarker -Force -ErrorAction SilentlyContinue
+                    throw
+                }
+            }
+            if (-not (($env:Path -split ';') | Where-Object { Test-InstallPathEntry $_ })) {
+                $env:Path = if ($env:Path) { "$env:Path;$InstallDir" } else { $InstallDir }
+            }
+        }
+        if ($rawPath -cne $updatedPath -and $null -ne $updatedPath) {
+            # Notify Explorer so new terminals inherit the updated user environment.
+            try {
+                if (-not ('AniEsEnvironment' -as [type])) {
+                    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AniEsEnvironment {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam,
+        string lParam, uint flags, uint timeout, out UIntPtr result);
+}
+'@
+                }
+                $result = [UIntPtr]::Zero
+                [void][AniEsEnvironment]::SendMessageTimeout([IntPtr]0xffff, 0x1a, [UIntPtr]::Zero, 'Environment', 2, 1000, [ref]$result)
+            } catch {
+                Write-Warning 'El PATH de usuario se guardó. Si una terminal nueva no lo detecta, cierra sesión en Windows y vuelve a entrar.'
+            }
+        }
+    } finally {
+        $key.Dispose()
+    }
+}
+
+$InstallDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallDir)
+if (-not $NoPath -and $InstallDir.Contains(';')) {
+    throw 'La carpeta contiene un punto y coma. Elige otra carpeta o usa -NoPath.'
+}
 $destination = Join-Path $InstallDir 'ani-es-rs.exe'
+$pathMarker = Join-Path $InstallDir '.ani-es-rs-path'
 if ($Uninstall) {
     if (Test-Path -LiteralPath $destination -PathType Leaf) {
         Remove-Item -LiteralPath $destination -Force
@@ -58,6 +131,7 @@ if ($Uninstall) {
     } else {
         Write-Host "No encontré el ejecutable en $destination"
     }
+    if (-not $NoPath) { Update-InstallPath -Remove }
     exit 0
 }
 
@@ -154,12 +228,11 @@ try {
     }
     $staged = $null
     Write-Host ''
+    if (-not $NoPath) { Update-InstallPath }
     Write-Host 'Instalación completada.' -ForegroundColor Green
     Write-Host "Versión: $installedVersion"
     Write-Host "Ejecutable: $destination"
-    if (($env:PATH -split ';') -notcontains $InstallDir) {
-        Write-Host "Añade esta carpeta a tu PATH de usuario si quieres ejecutar ani-es-rs desde cualquier terminal: $InstallDir"
-    }
+
 } finally {
     if ($staged -and (Test-Path -LiteralPath $staged)) { Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $tempDir -Recurse -Force -ErrorAction SilentlyContinue
