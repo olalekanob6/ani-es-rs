@@ -53,3 +53,9 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+
+  smoke-installers:
+    needs: publish-assets
+    uses: ./.github/workflows/install-smoke.yml
+    with:
+      version: ${{ github.event.release.tag_name }}
