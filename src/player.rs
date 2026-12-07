@@ -1,6 +1,8 @@
 use anyhow::Result;
 use serde_json::Value;
-use std::io::{BufRead, BufReader, Write};
+#[cfg(not(windows))]
+use std::io::BufReader;
+use std::io::{BufRead, Write};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
