@@ -1,36 +1,16 @@
-# ani-es-rs — Watch anime from your terminal
+# ani-es-rs — Anime en español desde tu terminal
 
-> A Rust CLI to search and watch Spanish-language anime from your terminal with mpv.
->
-> Mira anime en español desde tu terminal con una CLI escrita en Rust.
+[![Release](https://img.shields.io/github/v/release/olalekanob6/ani-es-rs)](https://github.com/olalekanob6/ani-es-rs/releases) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Inspired by [ani-es](https://github.com/Zhuchii/ani-es), focused on Spanish-language anime. ani-es-rs is a command-line interface for supported streaming sites; it does not host video content.
+Busca, reproduce y continúa anime en español sin salir de la terminal. Una CLI en Rust que usa **mpv** para reproducir vídeo y **fzf** para elegir títulos y episodios.
 
-**Search, stream and continue watching anime — all from your terminal.**
+Inspirada en [ani-es](https://github.com/Zhuchii/ani-es). Es una interfaz para los sitios compatibles, no aloja vídeo propio. Utiliza únicamente fuentes y contenido a los que tengas derecho de acceso.
 
----
+## Instalación rápida
 
-## ✨ Features
+### Linux y macOS
 
-* 🔍 Búsqueda de animes desde la terminal
-* 📺 Reproducción directa con **mpv**
-* ⏭️ Navegación entre episodios (siguiente / anterior)
-* 💾 Guarda automáticamente el último episodio visto
-* 📜 Historial: continúa cualquier anime desde su episodio y posición, o bórralo; `ani-es-rs history` lo lista sin fzf y `ani-es-rs history --clear` lo vacía con confirmación
-* ⚡ Interfaz interactiva con **fzf**
-* 🧠 Fallback automático para episodios en emisión
-* 📦 Compatible con Linux, macOS y Windows
-* 🎯 Modo no interactivo: `--no-fzf`, `--episode`, `--auto-next`
-* 📋 Watchlist: `ani-es-rs watchlist list` muestra el estado y el último episodio visto, ordenado por fecha de alta
-* 🔄 Auto-next episode: continúa automáticamente con el siguiente episodio
-* 🔌 Proveedores seleccionables desde el menú: `jkanime` (predeterminado) y `animeav1` (`--provider animeav1`)
-* 🌐 Menú por capítulo para elegir pistas de audio y subtítulos que mpv detecte
-
----
-
-## ⚡ Instalación
-
-Descarga rápida del instalador para Linux/macOS (revísalo antes de ejecutarlo):
+Descarga y revisa el instalador antes de ejecutarlo:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/olalekanob6/ani-es-rs/master/install.sh
@@ -38,190 +18,57 @@ less install.sh
 bash install.sh --interactive
 ```
 
-<details><summary>Windows</summary>
+Hay binarios precompilados para Linux x86_64 y macOS Apple Silicon (arm64); para Windows x64, macOS Intel y otras arquitecturas, consulta la [guía de instalación](README_INSTALL.md), que incluye requisitos, verificación, compilación y desinstalación.
 
-```powershell
-git clone https://github.com/olalekanob6/ani-es-rs.git
-cd ani-es-rs
-.\install.ps1
-```
+Necesitas `mpv` para reproducir vídeo; `fzf` es opcional para los menús interactivos. Ejecuta `ani-es-rs doctor` para comprobarlos.
 
-El instalador descarga el binario de Windows x64 desde GitHub Releases, comprueba SHA-256 y lo instala en `%LOCALAPPDATA%\Programs\ani-es-rs`. Añade esa carpeta al `PATH` del usuario y de la sesión actual de PowerShell sin permisos de administrador. Usa `-InstallDir` para cambiar la carpeta, `-NoPath` para omitir el cambio de `PATH` o `-Interactive` para abrir el menú del instalador. Para reproducir necesitas mpv. fzf es opcional para los menús interactivos.
+## Qué puedes hacer
 
-</details>
+- Buscar títulos desde la terminal y navegar entre episodios.
+- Reanudar desde el episodio y la posición guardados gracias al historial.
+- Organizar tu lista de seguimiento (watchlist).
+- Activar la reproducción automática del siguiente episodio.
+- Usar menús interactivos con fzf o indicar el episodio desde la línea de comandos.
+- En la rama de desarrollo: cambiar de proveedor y seleccionar pistas de audio y subtítulos cuando mpv las detecta.
 
-<details><summary>Linux</summary>
-
-```bash
-git clone https://github.com/olalekanob6/ani-es-rs.git
-cd ani-es-rs
-chmod +x install.sh
-./install.sh
-```
-
-El instalador descarga el binario de GitHub Releases, comprueba SHA-256 y lo coloca en `~/.local/bin/ani-es-rs`; no requiere Rust para el binario de Linux x86_64. Usa `--install-dir` para elegir otra ruta. No instala paquetes del sistema automáticamente. Si quieres que intente instalar las dependencias detectadas, usa `./install.sh --install-deps`; mpv es necesario para reproducir y fzf solo para menús interactivos. Si la carpeta de instalación no está en tu `PATH`, añádela según la configuración de tu shell.
+## Uso
 
 ```bash
 ani-es-rs
-```
-
-</details>
-
-<details><summary>macOS</summary>
-
-```bash
-git clone https://github.com/olalekanob6/ani-es-rs.git
-cd ani-es-rs
-chmod +x install.sh
-./install.sh
-```
-
-La release ofrece actualmente un binario precompilado para macOS Apple Silicon (arm64); el instalador verifica su SHA-256 y no requiere Rust para esa arquitectura. Para Intel u otra arquitectura, clona el repo y compila con `bash install.sh --from-source` (requiere Rust/Cargo). No instala dependencias automáticamente.
-
-</details>
-
----
-
-## 🖥️ Uso
-
-```bash
-ani-es-rs
-```
-
-O directamente:
-
-```bash
 ani-es-rs naruto
+ani-es-rs --continue
+ani-es-rs history
+ani-es-rs watchlist list
 ```
 
-Selecciona AnimeAV1 explícitamente; JKAnime sigue siendo el proveedor predeterminado:
+Para listar el historial sin fzf, usa `ani-es-rs history`; para borrarlo con confirmación, `ani-es-rs history --clear`. Consulta `ani-es-rs --help` para más opciones, como `--no-fzf`, `--episode` y `--auto-next`.
+
+### Rama de desarrollo
+
+Selecciona AnimeAV1 de forma explícita; JKAnime sigue siendo el proveedor predeterminado:
 
 ```bash
 ani-es-rs --provider animeav1 bleach
 ani-es-rs --provider animeav1 --no-fzf --episode 3 bleach
 ```
 
-En el menú principal puedes elegir **Cambiar proveedor**; el cambio se mantiene durante esa sesión. Al reproducir un capítulo en modo interactivo, si mpv detecta varias pistas de audio o al menos una pista de subtítulos, el reproductor queda pausado mientras eliges. Si no detecta pistas o usas `--no-fzf`, conserva la selección predeterminada de mpv.
+En el menú principal puedes cambiar de proveedor durante la sesión. Al reproducir capítulos de forma interactiva, si mpv detecta varias pistas de audio o alguna de subtítulos, espera a tu selección; si no detecta pistas o usas `--no-fzf`, conserva la selección predeterminada.
 
-Si guardas historial o watchlist con AnimeAV1, usa `--provider animeav1` para reanudar o administrar esas entradas. Los registros antiguos sin proveedor se interpretan como JKAnime; `--continue` elige el registro más reciente del proveedor activo. La persistencia usa el título como clave y no admite dos entradas con el mismo título exacto en proveedores distintos: el CLI rechazará ese conflicto en vez de sobrescribirlo o eliminarlo silenciosamente. Los enlaces de AnimeAV1 pueden ser páginas de reproductores externos; no todos se pueden abrir directamente con mpv y la reproducción aún depende del servidor/embed.
+Usa el mismo proveedor al administrar o reanudar las entradas de historial y watchlist. Los registros antiguos sin proveedor se interpretan como JKAnime; `--continue` filtra por el proveedor activo. No se admiten entradas con el mismo título exacto en proveedores distintos: el CLI rechazará el conflicto. La reproducción depende del servidor y no todos los enlaces pueden abrirse directamente con mpv.
 
-```bash
-ani-es-rs history
-ani-es-rs history --clear
-ani-es-rs watchlist list
-```
+## Actualizaciones
 
-### Actualizaciones
+`ani-es-rs update --check` consulta la última release sin modificar datos locales. `ani-es-rs update` pide confirmación; `--yes` acepta explícitamente la instalación. El binario se verifica con `SHA256SUMS` antes de reemplazarlo.
 
-`ani-es-rs update --check` consulta la release publicada más reciente sin instalar
-ni modificar datos locales. `ani-es-rs update` pide confirmación antes de instalar;
-`ani-es-rs update --yes` acepta explícitamente la instalación para automatizaciones.
-El binario descargado se verifica con `SHA256SUMS` antes de reemplazar el ejecutable.
-La actualización automática está disponible para Linux x86_64 y macOS arm64;
-Windows y otras arquitecturas requieren descarga y reemplazo manual desde GitHub Releases.
-Si pacman administra el ejecutable, actualízalo mediante pacman o tu helper AUR.
-La release debe incluir los assets de plataforma y `SHA256SUMS`.
+La actualización automática está disponible para Linux x86_64 y macOS arm64; en otras arquitecturas y Windows, descarga la versión correspondiente desde GitHub Releases. Si pacman administra el ejecutable, actualízalo mediante el gestor de paquetes. Los instaladores no instalan dependencias del sistema automáticamente.
 
----
+## Contribuir
 
-## 📦 Compatibilidad
+¿Has encontrado un error o tienes una sugerencia? Abre un [issue](https://github.com/olalekanob6/ani-es-rs/issues) o envía un pull request. Si te resulta útil, una estrella ayuda a que el proyecto llegue a más usuarios.
 
-Funciona en:
+## Más información
 
-* Debian / Ubuntu
-* Fedora / RHEL / CentOS
-* Arch Linux
-* macOS
-* Windows
-
-Gestores soportados:
-
-* `apt-get`
-* `dnf`
-* `yum`
-* `zypper`
-* `pacman`
-* `brew` (macOS)
-* `winget` (Windows)
-
----
-
-## 🔧 Dependencias
-
-* Rust estable (`rustc` y `cargo`) para compilar desde el código fuente
-* `mpv` para reproducir vídeo
-* `fzf` (opcional; solo para menús interactivos)
-
-Los instaladores detectan dependencias, pero no instalan paquetes del sistema automáticamente.
-
----
-
-## 💾 Historial
-
-El script guarda automáticamente:
-
-* Último anime visto
-* Último episodio
-
-Para que puedas continuar fácilmente después.
-
----
-
-## ❌ Desinstalar
-
-Los instaladores ofrecen una opción de desinstalación que elimina únicamente el ejecutable, no los datos ni el historial.
-
-```bash
-rm -f "$HOME/.local/bin/ani-es-rs"
-```
-
-En Windows, ejecuta `.\install.ps1 -Uninstall`. Si usaste `-InstallDir`, indica la misma carpeta. El instalador retira la entrada del `PATH` si la añadió durante la instalación.
-
----
-
-## ⚠️ Nota
-
-Este proyecto es solo una interfaz CLI para interactuar con sitios de streaming.
-No aloja contenido propio.
-
----
-
-## ❤️ Contribuir
-
-Las contribuciones son bienvenidas:
-
-* Reportar bugs
-* Sugerir features
-* Hacer pull requests
-
----
-
-## ⭐ Apoya el proyecto
-
-Si te gusta el proyecto, dale una estrella ⭐
-
-Esto ayuda mucho a que más gente lo descubra 🙌
-
----
-
-## 📝 Changelog
-
-### 0.1.3
-- Subcomando `history` para listar y vaciar el historial sin fzf.
-- `watchlist list` con el último episodio visto y orden por fecha de alta.
-- Comando `update` con verificación SHA-256 de assets y workflow de releases.
-- Limpiezas internas: fzf compartido, parseo centralizado y marcas de tiempo en el log.
-
-### 0.1.2
-- Watchlist con subcomandos CLI y menú interactivo.
-- Auto-next episode.
-- IPC dinámico de mpv y menor ruido en terminal.
-- Tests unitarios de scraper.
-- Nota de compatibilidad Windows en README.
-
-### 0.1.0
-- Port inicial desde ani-es (bash) a Rust
-- Búsqueda de anime en jkanime.net
-- Reproducción con mpv
-- Historial de episodios vistos
-- Soporte para Linux, macOS y Windows
+- [Instalación, compatibilidad y desinstalación](README_INSTALL.md)
+- [Historial de cambios](CHANGELOG.md)
+- [Versiones publicadas](https://github.com/olalekanob6/ani-es-rs/releases)
+- [Licencia MIT](LICENSE)
