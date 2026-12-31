@@ -12,6 +12,7 @@ pub trait AnimeProvider {
 
 pub struct JkanimeProvider {
     base_url: reqwest::Url,
+    source_timeout_seconds: u64,
 }
 
 impl JkanimeProvider {
@@ -28,7 +29,19 @@ impl JkanimeProvider {
             let path = format!("{}/", base_url.path());
             base_url.set_path(&path);
         }
-        Ok(Self { base_url })
+        Ok(Self {
+            base_url,
+            source_timeout_seconds: 15,
+        })
+    }
+
+    pub fn with_source_timeout(mut self, timeout_seconds: u64) -> Self {
+        self.source_timeout_seconds = if timeout_seconds == 0 {
+            15
+        } else {
+            timeout_seconds
+        };
+        self
     }
 
     pub fn build_client() -> Result<Client> {
@@ -36,16 +49,7 @@ impl JkanimeProvider {
     }
 
     pub fn build_client_with_timeout(timeout_seconds: u64) -> Result<Client> {
-        use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
         use std::time::Duration;
-
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            USER_AGENT,
-            HeaderValue::from_static(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-            ),
-        );
 
         let jar = reqwest::cookie::Jar::default();
 
@@ -55,7 +59,7 @@ impl JkanimeProvider {
             timeout_seconds
         };
         Ok(Client::builder()
-            .default_headers(headers)
+            .default_headers(browser_headers())
             .cookie_provider(jar.into())
             .timeout(Duration::from_secs(timeout))
             .build()?)
@@ -108,16 +112,30 @@ impl AnimeProvider for JkanimeProvider {
                 .map_err(|_| anyhow!("URL del anime no admite segmentos"))?;
             segments.pop_if_empty().push(&episode_number.to_string());
         }
-        let response = client.get(cap_url.clone()).send()?.error_for_status()?;
+        // reqwest redirect policies belong to a Client, so use a client scoped
+        // to this provider and source lookup rather than changing the shared
+        // client (which is also used by other providers).
+        let source_client = build_source_client(&anime_url, self.source_timeout_seconds)?;
+        let response = source_client
+            .get(cap_url.clone())
+            .send()?
+            .error_for_status()?;
+        if response.status().is_redirection() {
+            return Err(anyhow!("Redirección fuera del proveedor JKAnime"));
+        }
+        if response.url().origin() != anime_url.origin() {
+            return Err(anyhow!("JKAnime redirigió la petición fuera de su dominio"));
+        }
+        let page_url = response.url().clone();
         let body = response.text()?;
 
-        if let Some(source) = parse_jkplayer_iframe(client, &body, &cap_url)? {
+        if let Some(source) = parse_jkplayer_iframe(&source_client, &body, &page_url)? {
             return Ok(source);
         }
-        if let Some(source) = parse_jkphp(client, &body, &cap_url)? {
+        if let Some(source) = parse_jkphp(&source_client, &body, &page_url)? {
             return Ok(source);
         }
-        if let Some(source) = parse_mediafire(client, &body, &cap_url)? {
+        if let Some(source) = parse_mediafire(client, &body, &page_url)? {
             return Ok(source);
         }
 
@@ -126,6 +144,37 @@ impl AnimeProvider for JkanimeProvider {
             episode_number
         ))
     }
+}
+
+fn build_source_client(base_url: &reqwest::Url, timeout_seconds: u64) -> Result<Client> {
+    let origin = base_url.origin();
+    // The isolated source client shares its cookie jar between the episode
+    // page and player iframe while keeping its redirect policy local to JKAnime.
+    Ok(Client::builder()
+        .default_headers(browser_headers())
+        .cookie_provider(reqwest::cookie::Jar::default().into())
+        .timeout(std::time::Duration::from_secs(timeout_seconds))
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+            if attempt.previous().len() >= 10 {
+                attempt.stop()
+            } else if attempt.url().origin() == origin {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+        .build()?)
+}
+
+fn browser_headers() -> reqwest::header::HeaderMap {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        reqwest::header::USER_AGENT,
+        reqwest::header::HeaderValue::from_static(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        ),
+    );
+    headers
 }
 
 pub fn parse_search(body: &str) -> Result<Vec<AnimeSearchResult>> {
@@ -434,12 +483,15 @@ fn fetch_iframe_source(
     marker: &str,
 ) -> Result<Option<VideoSource>> {
     for href in extract_iframe_hrefs(body, marker) {
-        let Ok(iframe_url) = resolve_provider_url(base_url, &href) else {
+        let Ok(iframe_url) = resolve_provider_page_url(base_url, &href) else {
             continue;
         };
         let Ok(response) = client.get(iframe_url).send() else {
             continue;
         };
+        if response.status().is_redirection() || response.url().origin() != base_url.origin() {
+            continue;
+        }
         let Ok(response) = response.error_for_status() else {
             continue;
         };
@@ -546,6 +598,125 @@ mod tests {
         );
         assert!(resolve_provider_url(&base, "javascript:alert(1)").is_err());
         assert!(resolve_provider_page_url(&base, "https://example.com/anime/").is_err());
+    }
+
+    #[test]
+    fn iframe_url_must_stay_on_provider_origin_before_fetch() {
+        let base = reqwest::Url::parse("https://jkanime.net/episode/1").unwrap();
+        let allowed = resolve_provider_page_url(&base, "/jkplayer/episode/1").unwrap();
+        assert_eq!(allowed.as_str(), "https://jkanime.net/jkplayer/episode/1");
+
+        assert!(
+            resolve_provider_page_url(&base, "http://127.0.0.1:8080/jkplayer/episode/1").is_err()
+        );
+    }
+
+    #[test]
+    fn iframe_fetch_does_not_contact_foreign_host() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+        use std::thread;
+        use std::time::Duration;
+
+        let provider_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = reqwest::Url::parse(&format!(
+            "http://{}/episode/1",
+            provider_listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        drop(provider_listener);
+
+        let foreign_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let foreign_address = foreign_listener.local_addr().unwrap();
+        foreign_listener.set_nonblocking(true).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let foreign_server = thread::spawn(move || {
+            for _ in 0..100 {
+                match foreign_listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let mut request = [0; 1024];
+                        let count = stream.read(&mut request).unwrap();
+                        sender
+                            .send(String::from_utf8_lossy(&request[..count]).into_owned())
+                            .unwrap();
+                        stream
+                            .write_all(
+                                b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                            )
+                            .unwrap();
+                        return;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("foreign listener failed: {error}"),
+                }
+            }
+        });
+
+        let html = format!(r#"<iframe src="http://{foreign_address}/jkplayer/episode"></iframe>"#);
+        fetch_iframe_source(&Client::new(), &html, &base, "/jkplayer/").unwrap();
+        foreign_server.join().unwrap();
+
+        assert!(receiver.try_recv().is_err(), "foreign iframe was fetched");
+    }
+
+    #[test]
+    fn iframe_fetch_does_not_follow_redirect_to_foreign_host() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+        use std::thread;
+        use std::time::Duration;
+
+        let foreign_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let foreign_address = foreign_listener.local_addr().unwrap();
+        foreign_listener.set_nonblocking(true).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let foreign_server = thread::spawn(move || {
+            for _ in 0..100 {
+                match foreign_listener.accept() {
+                    Ok((mut stream, _)) => {
+                        let mut request = [0; 1024];
+                        let count = stream.read(&mut request).unwrap();
+                        sender
+                            .send(String::from_utf8_lossy(&request[..count]).into_owned())
+                            .unwrap();
+                        return;
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                    }
+                    Err(error) => panic!("foreign listener failed: {error}"),
+                }
+            }
+        });
+
+        let provider_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let provider_address = provider_listener.local_addr().unwrap();
+        let base = reqwest::Url::parse(&format!("http://{provider_address}/episode/1")).unwrap();
+        let provider_server = thread::spawn(move || {
+            let (mut stream, _) = provider_listener.accept().unwrap();
+            let mut request = [0; 1024];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nLocation: http://{foreign_address}/jkplayer/final\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+                .unwrap();
+        });
+
+        let html = format!(r#"<iframe src="http://{provider_address}/jkplayer/start"></iframe>"#);
+        let guarded_client = build_source_client(&base, 15).unwrap();
+        fetch_iframe_source(&guarded_client, &html, &base, "/jkplayer/").unwrap();
+        provider_server.join().unwrap();
+        foreign_server.join().unwrap();
+
+        assert!(
+            receiver.try_recv().is_err(),
+            "foreign redirect was followed"
+        );
     }
 
     #[test]

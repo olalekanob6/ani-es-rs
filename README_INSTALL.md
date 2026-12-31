@@ -55,13 +55,13 @@ To build from source instead, use `-FromSource` and install Rust/Cargo first. In
 ## Explicit versions and non-interactive use
 
 ```bash
-bash install.sh --version v0.1.3 --install-dir "$HOME/.local/bin"
+bash install.sh --version v0.1.4 --install-dir "$HOME/.local/bin"
 ```
 
 PowerShell equivalent:
 
 ```powershell
-.\install.ps1 -Version v0.1.3 -InstallDir "$env:LOCALAPPDATA\Programs\ani-es-rs"
+.\install.ps1 -Version v0.1.4 -InstallDir "$env:LOCALAPPDATA\Programs\ani-es-rs"
 ```
 
 Without `--interactive` / `-Interactive`, installers do not prompt. Unsupported OS/architecture combinations fail rather than silently selecting a different binary.

@@ -1,17 +1,33 @@
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-31
+
 ### Added
 - Proveedor seleccionable AnimeAV1 con `--provider animeav1`; JKAnime sigue como opción predeterminada.
 - Helpers públicos de búsqueda, detalle y fuente de video parametrizados por `AnimeProvider`.
+- Comando `ani-es-rs doctor` para comprobar `mpv` y `fzf` con diagnóstico por plataforma.
+- Plantillas de issues (bug y mejora) y checklist de promoción para mantenedores.
+- Scripts smoke de instalación publicada para Linux y Windows, integrados en el workflow de release.
+- `cargo clippy` con Rust estable actual (tests de `update` al final del módulo).
 
 ### Changed
 - Desde el menú principal se puede cambiar de proveedor durante la sesión; el reproductor ofrece selección de audio/subtítulos por capítulo cuando mpv expone esas pistas.
 - El historial y la watchlist guardan el proveedor; los registros antiguos siguen leyéndose como JKAnime y `--continue` filtra por el proveedor activo.
 - Las operaciones de reproducción y watchlist rechazan conflictos entre proveedores para evitar reutilizar o sobrescribir entradas por título.
 - El selector de resultados conserva el slug para distinguir títulos duplicados.
+- `--continue` respeta `--auto-next` y `--no-fzf`: empareja por título exacto y, si no hay coincidencia, usa el primer resultado.
 - Linux/macOS installers download the latest published binary, verify `SHA256SUMS`, and install without requiring Rust; Windows uses the PowerShell installer and verifies the release asset.
 - README installation instructions now surface the platform-specific install paths and supported prebuilt architectures.
+- README orientado a usuarios en español, con inicio rápido y tabla de comandos.
 - Added repository, README, keyword, and category metadata to the Cargo manifest to improve package discovery.
+- PKGBUILD sincronizado con v0.1.4 con SHA-256 fijado y comprobación de metadatos en CI.
+
+### Fixed
+- Lectura IPC de mpv más robusta: respuestas parciales y timeouts acotados, incluido el named pipe de Windows.
+- Migración del historial SQLite idempotente mediante marca `.sqlite-imported` para no restaurar historial ya borrado.
+- Peticiones de fuente de JKAnime con timeout configurable y validación de mismo origen antes de seguir iframes.
+- `install.sh` rechaza instalar si el destino es un directorio.
+- En Windows, reemplazo del ejecutable compatible con PowerShell 5.1 y directorio de instalación añadido al PATH del usuario.
 
 ## [0.1.3] - 2026-11-11
 

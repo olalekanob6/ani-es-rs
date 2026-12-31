@@ -109,6 +109,16 @@ if [[ "$(cat "$tmp_dir/source-install/ani-es-rs")" != 'mock source build binary'
     exit 1
 fi
 
+mkdir -p "$tmp_dir/conflict/ani-es-rs"
+if bash "$repo_root/install.sh" --install-dir "$tmp_dir/conflict" > "$tmp_dir/conflict.log" 2>&1; then
+    echo "FAIL: installation reported success when the destination was a directory" >&2
+    exit 1
+fi
+if [[ -n "$(ls -A "$tmp_dir/conflict/ani-es-rs")" ]]; then
+    echo "FAIL: installer wrote inside the destination directory" >&2
+    exit 1
+fi
+
 if bash "$repo_root/install.sh" --interactive --install-dir "$tmp_dir/install" > "$tmp_dir/non-tty.log" 2>&1; then
     echo "FAIL: interactive mode accepted a non-interactive terminal" >&2
     exit 1

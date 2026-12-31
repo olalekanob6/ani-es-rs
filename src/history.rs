@@ -208,6 +208,38 @@ mod tests {
     }
 
     #[test]
+    fn completed_database_migration_does_not_restore_cleared_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("history.db");
+        let current = dir.path().join("new/history.json");
+        let legacy = dir.path().join("legacy.json");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE animes (anime TEXT, last_cap INTEGER, progress TEXT);
+             INSERT INTO animes VALUES ('Imported', 4, '00:12:34');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let completed = migration_completed_path(&current);
+        import_legacy_history_once(&db_path, &current, &legacy, &completed).unwrap();
+        assert_eq!(
+            get_last_cap(
+                &load_history_from_paths(&current, &legacy).unwrap(),
+                "Imported"
+            ),
+            4
+        );
+
+        atomic_write(&current, b"{}").unwrap();
+        import_legacy_history_once(&db_path, &current, &legacy, &completed).unwrap();
+        assert!(load_history_from_paths(&current, &legacy)
+            .unwrap()
+            .is_empty());
+        assert!(db_path.exists());
+    }
+
+    #[test]
     fn legacy_database_merge_preserves_json_entries_and_imports_missing_titles() {
         let mut map = HistoryMap::default();
         map.insert(
@@ -288,6 +320,15 @@ pub fn save_history(map: &HistoryMap) -> Result<()> {
 }
 
 pub fn migrate_legacy_db_if_exists() -> Result<()> {
+    let current = history_json_path();
+    let legacy = legacy_data_dir()
+        .map(|dir| dir.join("history.json"))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let completed = migration_completed_path(&current);
+    if path_exists(&completed)? {
+        return Ok(());
+    }
+
     let db_path = history_db_path();
     if !path_exists(&db_path)? {
         return Ok(());
@@ -299,7 +340,7 @@ pub fn migrate_legacy_db_if_exists() -> Result<()> {
             crate::logger::info("Se omite la migración SQLite que se rechazó previamente.");
             return Ok(());
         }
-        import_from_db(&db_path)?;
+        import_legacy_history_once(&db_path, &current, &legacy, &completed)?;
         crate::logger::info("Historial SQLite importado de forma no destructiva.");
         return Ok(());
     }
@@ -314,7 +355,7 @@ pub fn migrate_legacy_db_if_exists() -> Result<()> {
     let answer = answer.trim().to_lowercase();
 
     if answer == "y" || answer == "s" {
-        import_from_db(&db_path)?;
+        import_legacy_history_once(&db_path, &current, &legacy, &completed)?;
         if path_exists(&declined_path)? {
             fs::remove_file(&declined_path)?;
         }
@@ -335,8 +376,21 @@ fn path_exists(path: &Path) -> Result<bool> {
     }
 }
 
-fn import_from_db(db_path: &Path) -> Result<()> {
-    let mut map = load_history()?;
+fn migration_completed_path(history_path: &Path) -> PathBuf {
+    history_path.with_extension("sqlite-imported")
+}
+
+fn import_legacy_history_once(
+    db_path: &Path,
+    current: &Path,
+    legacy: &Path,
+    completed: &Path,
+) -> Result<()> {
+    if path_exists(completed)? {
+        return Ok(());
+    }
+
+    let mut map = load_history_from_paths(current, legacy)?;
     let conn = rusqlite::Connection::open(db_path)?;
 
     let table_exists: bool = conn.query_row(
@@ -346,7 +400,7 @@ fn import_from_db(db_path: &Path) -> Result<()> {
     )?;
 
     if !table_exists {
-        return Ok(());
+        return atomic_write(completed, b"imported\n").map_err(Into::into);
     }
 
     let mut stmt = conn.prepare("SELECT anime, last_cap, progress FROM animes")?;
@@ -360,9 +414,10 @@ fn import_from_db(db_path: &Path) -> Result<()> {
 
     let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     if merge_legacy_history(&mut map, rows) {
-        save_history(&map)?;
+        let data = serde_json::to_string_pretty(&map)?;
+        atomic_write(current, data.as_bytes())?;
     }
-    Ok(())
+    atomic_write(completed, b"imported\n").map_err(Into::into)
 }
 
 fn merge_legacy_history(

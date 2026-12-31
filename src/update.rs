@@ -7,81 +7,6 @@ use std::{
 
 const REPO: &str = "olalekanob6/ani-es-rs";
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn asset_name_matches_host_os_and_architecture() {
-        assert_eq!(
-            asset_name("linux", "x86_64"),
-            Some("ani-es-rs-linux-x86_64")
-        );
-        assert_eq!(
-            asset_name("macos", "aarch64"),
-            Some("ani-es-rs-macos-aarch64")
-        );
-        assert_eq!(
-            asset_name("windows", "x86_64"),
-            Some("ani-es-rs-windows-x86_64.exe")
-        );
-        assert_eq!(asset_name("linux", "aarch64"), None);
-        assert_eq!(asset_name("macos", "x86_64"), None);
-        assert_eq!(asset_name("plan9", "x86_64"), None);
-        assert_eq!(asset_name("linux", "mips"), None);
-    }
-    #[test]
-    fn checksum_manifest_rejects_duplicate_asset_lines() {
-        let digest = "a".repeat(64);
-        let manifest =
-            format!("{digest}  ani-es-rs-linux-x86_64\n{digest}  ani-es-rs-linux-x86_64\n");
-        assert!(checksum_for(&manifest, "ani-es-rs-linux-x86_64").is_err());
-    }
-
-    #[test]
-    fn version_comparison_never_offers_a_downgrade() {
-        assert_eq!(
-            compare_versions("0.1.3", "0.1.2").unwrap(),
-            std::cmp::Ordering::Greater
-        );
-        assert_eq!(
-            compare_versions("1.0.0", "0.99.99").unwrap(),
-            std::cmp::Ordering::Greater
-        );
-        assert_eq!(
-            compare_versions("0.1.2", "0.1.2").unwrap(),
-            std::cmp::Ordering::Equal
-        );
-        assert_eq!(
-            compare_versions("0.1.1", "0.1.2").unwrap(),
-            std::cmp::Ordering::Less
-        );
-        assert_eq!(
-            compare_versions("v0.1.3", "0.1.2").unwrap(),
-            std::cmp::Ordering::Greater
-        );
-    }
-
-    #[test]
-    fn version_comparison_rejects_malformed_versions() {
-        assert!(compare_versions("not-a-version", "0.1.2").is_err());
-    }
-
-    #[test]
-    fn checksum_manifest_requires_matching_sha256_asset_line() {
-        let digest = "a".repeat(64);
-        assert_eq!(
-            checksum_for(
-                &format!("{digest}  ani-es-rs-linux-x86_64\n"),
-                "ani-es-rs-linux-x86_64"
-            )
-            .unwrap(),
-            digest
-        );
-        assert!(checksum_for("bad  ani-es-rs-linux-x86_64\n", "ani-es-rs-linux-x86_64").is_err());
-        assert!(checksum_for(&format!("{digest}  other\n"), "ani-es-rs-linux-x86_64").is_err());
-    }
-}
-
 fn asset_name(os: &str, arch: &str) -> Option<&'static str> {
     match (os, arch) {
         ("linux", "x86_64") => Some("ani-es-rs-linux-x86_64"),
@@ -284,4 +209,79 @@ fn managed_by_pacman() -> Result<bool> {
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn asset_name_matches_host_os_and_architecture() {
+        assert_eq!(
+            asset_name("linux", "x86_64"),
+            Some("ani-es-rs-linux-x86_64")
+        );
+        assert_eq!(
+            asset_name("macos", "aarch64"),
+            Some("ani-es-rs-macos-aarch64")
+        );
+        assert_eq!(
+            asset_name("windows", "x86_64"),
+            Some("ani-es-rs-windows-x86_64.exe")
+        );
+        assert_eq!(asset_name("linux", "aarch64"), None);
+        assert_eq!(asset_name("macos", "x86_64"), None);
+        assert_eq!(asset_name("plan9", "x86_64"), None);
+        assert_eq!(asset_name("linux", "mips"), None);
+    }
+    #[test]
+    fn checksum_manifest_rejects_duplicate_asset_lines() {
+        let digest = "a".repeat(64);
+        let manifest =
+            format!("{digest}  ani-es-rs-linux-x86_64\n{digest}  ani-es-rs-linux-x86_64\n");
+        assert!(checksum_for(&manifest, "ani-es-rs-linux-x86_64").is_err());
+    }
+
+    #[test]
+    fn version_comparison_never_offers_a_downgrade() {
+        assert_eq!(
+            compare_versions("0.1.3", "0.1.2").unwrap(),
+            std::cmp::Ordering::Greater
+        );
+        assert_eq!(
+            compare_versions("1.0.0", "0.99.99").unwrap(),
+            std::cmp::Ordering::Greater
+        );
+        assert_eq!(
+            compare_versions("0.1.2", "0.1.2").unwrap(),
+            std::cmp::Ordering::Equal
+        );
+        assert_eq!(
+            compare_versions("0.1.1", "0.1.2").unwrap(),
+            std::cmp::Ordering::Less
+        );
+        assert_eq!(
+            compare_versions("v0.1.3", "0.1.2").unwrap(),
+            std::cmp::Ordering::Greater
+        );
+    }
+
+    #[test]
+    fn version_comparison_rejects_malformed_versions() {
+        assert!(compare_versions("not-a-version", "0.1.2").is_err());
+    }
+
+    #[test]
+    fn checksum_manifest_requires_matching_sha256_asset_line() {
+        let digest = "a".repeat(64);
+        assert_eq!(
+            checksum_for(
+                &format!("{digest}  ani-es-rs-linux-x86_64\n"),
+                "ani-es-rs-linux-x86_64"
+            )
+            .unwrap(),
+            digest
+        );
+        assert!(checksum_for("bad  ani-es-rs-linux-x86_64\n", "ani-es-rs-linux-x86_64").is_err());
+        assert!(checksum_for(&format!("{digest}  other\n"), "ani-es-rs-linux-x86_64").is_err());
+    }
 }

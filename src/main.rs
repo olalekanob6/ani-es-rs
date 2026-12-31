@@ -95,9 +95,11 @@ enum WatchlistAction {
     MarkPlanned { title: String },
 }
 
-fn create_provider(choice: ProviderChoice) -> Box<dyn AnimeProvider> {
+fn create_provider(choice: ProviderChoice, timeout_seconds: u64) -> Box<dyn AnimeProvider> {
     match choice {
-        ProviderChoice::Jkanime => Box::new(JkanimeProvider::new()),
+        ProviderChoice::Jkanime => {
+            Box::new(JkanimeProvider::new().with_source_timeout(timeout_seconds))
+        }
         ProviderChoice::AnimeAv1 => Box::new(AnimeAv1Provider::new()),
     }
 }
@@ -125,8 +127,8 @@ fn main() -> Result<()> {
     if matches!(args.command.as_ref(), Some(Commands::Doctor)) {
         return ani_es_rs::doctor::run();
     }
-    let provider = create_provider(args.provider);
     let config = Config::load_checked()?;
+    let provider = create_provider(args.provider, config.app.timeout_seconds);
     set_color_enabled(config.app.color);
     init_logger(&config.app.log_level);
     info("Iniciando ani-es-rs");
@@ -262,6 +264,7 @@ fn main() -> Result<()> {
             &mut cache,
             provider.as_ref(),
             args.no_fzf,
+            args.auto_next,
         )?;
         return Ok(());
     }
@@ -281,7 +284,13 @@ fn main() -> Result<()> {
         return Ok(());
     }
 
-    run_main_menu(&client, &mut history, &mut cache, args.provider)
+    run_main_menu(
+        &client,
+        &mut history,
+        &mut cache,
+        args.provider,
+        config.app.timeout_seconds,
+    )
 }
 
 fn run_main_menu(
@@ -289,8 +298,9 @@ fn run_main_menu(
     history: &mut HistoryMap,
     cache: &mut ScraperCache,
     initial_provider: ProviderChoice,
+    timeout_seconds: u64,
 ) -> Result<()> {
-    let mut provider = create_provider(initial_provider);
+    let mut provider = create_provider(initial_provider, timeout_seconds);
     let mut provider_choice = initial_provider;
     loop {
         let options = vec![
@@ -343,7 +353,7 @@ fn run_main_menu(
                 };
                 if let Some(choice) = provider_choice_from_menu(&selected) {
                     provider_choice = choice;
-                    provider = create_provider(choice);
+                    provider = create_provider(choice, timeout_seconds);
                     println!(
                         "{}",
                         color(
@@ -375,7 +385,9 @@ fn run_main_menu(
                 }
             }
             "Continuar ultimo" => {
-                if let Err(error) = run_continue(client, history, cache, provider.as_ref(), false) {
+                if let Err(error) =
+                    run_continue(client, history, cache, provider.as_ref(), false, false)
+                {
                     eprintln!("{}", color(format!("Error: {error:#}"), RED));
                 }
             }
@@ -455,6 +467,16 @@ fn find_selected_result<'a>(
 ) -> Option<&'a AnimeSearchResult> {
     let (_, slug) = parse_selected_title_slug(selection)?;
     results.iter().find(|result| result.slug == slug)
+}
+
+fn noninteractive_continue_result<'a>(
+    results: &'a [AnimeSearchResult],
+    history_title: &str,
+) -> Option<&'a AnimeSearchResult> {
+    results
+        .iter()
+        .find(|result| result.title == history_title)
+        .or_else(|| results.first())
 }
 
 fn ensure_provider_matches(
@@ -625,6 +647,7 @@ fn run_continue(
     cache: &mut ScraperCache,
     provider: &dyn AnimeProvider,
     no_fzf: bool,
+    auto_next: bool,
 ) -> Result<()> {
     let last = ani_es_rs::history::latest_anime_for_provider(history, provider.name());
 
@@ -653,6 +676,10 @@ fn run_continue(
             }
             let selected = if results.len() == 1 {
                 results.into_iter().next().unwrap()
+            } else if no_fzf {
+                noninteractive_continue_result(&results, &anime)
+                    .cloned()
+                    .unwrap()
             } else {
                 let options: Vec<String> = results
                     .iter()
@@ -674,7 +701,7 @@ fn run_continue(
 
         let slug = slug.as_deref().unwrap_or(&anime);
         play_anime(
-            client, history, &anime, slug, last_cap, &progress, false, no_fzf, cache, provider,
+            client, history, &anime, slug, last_cap, &progress, auto_next, no_fzf, cache, provider,
         )?;
     } else {
         println!("{}", color("No hay historial de animes recientes.", YELLOW));
@@ -1258,6 +1285,51 @@ mod tests {
     fn parses_continue_flag() {
         let args = Args::try_parse_from(["ani-es-rs", "--continue"]).unwrap();
         assert!(args.r#continue);
+    }
+
+    #[test]
+    fn parses_continue_auto_next_and_no_fzf_flags() {
+        let args =
+            Args::try_parse_from(["ani-es-rs", "--continue", "--auto-next", "--no-fzf"]).unwrap();
+        assert!(args.r#continue);
+        assert!(args.auto_next);
+        assert!(args.no_fzf);
+    }
+
+    #[test]
+    fn noninteractive_continue_prefers_an_exact_title_match() {
+        let results = vec![
+            AnimeSearchResult {
+                title: "Bleach: Thousand-Year Blood War".into(),
+                slug: "bleach-thousand-year".into(),
+            },
+            AnimeSearchResult {
+                title: "Bleach".into(),
+                slug: "bleach".into(),
+            },
+        ];
+
+        let selected = noninteractive_continue_result(&results, "Bleach").unwrap();
+
+        assert_eq!(selected.slug, "bleach");
+    }
+
+    #[test]
+    fn noninteractive_continue_falls_back_to_first_search_result() {
+        let results = vec![
+            AnimeSearchResult {
+                title: "Bleach: Thousand-Year Blood War".into(),
+                slug: "bleach-thousand-year".into(),
+            },
+            AnimeSearchResult {
+                title: "Bleach".into(),
+                slug: "bleach".into(),
+            },
+        ];
+
+        let selected = noninteractive_continue_result(&results, "Bleach (TV)").unwrap();
+
+        assert_eq!(selected.slug, "bleach-thousand-year");
     }
 
     #[test]

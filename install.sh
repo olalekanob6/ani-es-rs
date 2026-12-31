@@ -202,7 +202,12 @@ fi
 mkdir -p "$INSTALL_DIR"
 temp_target="$INSTALL_DIR/.ani-es-rs.tmp.$$"
 install -m 755 "$binary" "$temp_target"
-mv -f -- "$temp_target" "$INSTALL_DIR/ani-es-rs"
+destination="$INSTALL_DIR/ani-es-rs"
+if [[ -d "$destination" ]]; then
+    printf 'No se puede instalar: el destino es un directorio: %s\n' "$destination" >&2
+    exit 1
+fi
+mv -f -- "$temp_target" "$destination"
 temp_target=""
 printf '\n%sInstalación completada.%s\n' "$GREEN" "$RESET"
 printf 'Versión: %s\nBinario: %s/ani-es-rs\n' "$version_tag" "$INSTALL_DIR"
